@@ -1,90 +1,76 @@
 name: Run Tests
-
+ 
 on:
   push:
     branches: [ main, develop ]
   pull_request:
     branches: [ main ]
-
+ 
 env:
   CI: true
   TESTING: true
-
+ 
 jobs:
   test:
-    runs-on: ubuntu-latest
-
+    # Pinned: "ubuntu-latest" moved to 26.04, which has no Python 3.9 build.
+    runs-on: ubuntu-24.04
+ 
     strategy:
+      # One failing Python version must not cancel the others
+      # (that produced the "The operation was canceled" errors).
+      fail-fast: false
       matrix:
-        python-version: ['3.9', '3.10', '3.11']
-
+        # 3.9 is end-of-life; the Dockerfile uses 3.10.
+        python-version: ['3.10', '3.11']
+ 
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-
+ 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
-
-    - name: Cache pip dependencies
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/pip
-        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
-
+        cache: pip
+        cache-dependency-path: requirements.txt
+ 
     - name: Install dependencies
       run: |
-        python -m venv venv
-        source venv/bin/activate
         python -m pip install --upgrade pip
         pip install -r requirements.txt
-
+ 
     - name: Lint code (critical errors only)
       run: |
-        source venv/bin/activate
         flake8 project/ tests/ --count --select=E9,F63,F7,F82 --show-source --statistics
-
+ 
     - name: Lint code (style warnings - non-blocking)
       continue-on-error: true
       run: |
-        source venv/bin/activate
-        echo "Running style checks (warnings only):"
-        flake8 project/ tests/ --count --max-complexity=15 --max-line-length=120 --statistics || echo "Style warnings found but not blocking CI"
-
-    - name: Run unit tests (fast, no external dependencies)
+        flake8 project/ tests/ --count --max-complexity=15 --max-line-length=120 --statistics
+ 
+    # One run over the whole suite. conftest.py already skips local_only,
+    # github_skip and requires_network tests when CI/GITHUB_ACTIONS is set.
+    # The old per-folder "-m unit" / "-m functional" steps silently dropped
+    # tests (e.g. functional-marked tests living in tests/unit/).
+    - name: Run tests with coverage
       run: |
-        source venv/bin/activate
-        coverage run -m pytest tests/unit/ -v -m "unit and not requires_db and not requires_env and not github_skip"
-
-    - name: Run functional tests (with database, CI-safe)
-      run: |
-        source venv/bin/activate
-        coverage run --append -m pytest tests/functional/ -v -m "functional and not github_skip and not local_only"
-
+        coverage run -m pytest tests/ -v
+ 
     - name: Generate coverage report
       run: |
-        source venv/bin/activate
-        coverage report -m --skip-covered
+        coverage report -m
         coverage html
-
-    - name: Upload coverage to Codecov (optional)
-      uses: codecov/codecov-action@v4
-      with:
-        fail_ci_if_error: false
-
+ 
     - name: Archive coverage reports
       uses: actions/upload-artifact@v4
       with:
         name: coverage-report-${{ matrix.python-version }}
         path: htmlcov/
-
+ 
   test-with-postgres:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
-
+ 
     services:
       postgres:
         image: postgres:13
@@ -99,28 +85,27 @@ jobs:
           --health-retries 5
         ports:
           - 5432:5432
-
+ 
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-
+ 
     - name: Set up Python 3.11
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
         python-version: '3.11'
-
+        cache: pip
+        cache-dependency-path: requirements.txt
+ 
     - name: Install dependencies
       run: |
-        python -m venv venv
-        source venv/bin/activate
         python -m pip install --upgrade pip
         pip install -r requirements.txt
-        pip install psycopg2-binary
-
+ 
     - name: Run PostgreSQL integration tests
       env:
         DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
         ENABLE_NETWORK_TESTS: true
       run: |
-        source venv/bin/activate
         pytest tests/ -v -m "requires_db or functional" --tb=short
+ 

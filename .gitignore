@@ -137,3 +137,4 @@ temp_uploads/
 # Generated documentation
 docs/_build/
 site/
+.venv311/
