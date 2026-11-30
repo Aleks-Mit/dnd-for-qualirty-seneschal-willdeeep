@@ -56,11 +56,16 @@ def app():
     with app.app_context():
         db.create_all()
         yield app
+        db.session.remove()
         db.drop_all()
+        db.engine.dispose()
 
     # Close and remove the temporary database
     os.close(db_fd)
-    os.unlink(db_path)
+    try:
+        os.unlink(db_path)
+    except PermissionError:
+        pass
 
 
 @pytest.fixture
