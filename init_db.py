@@ -6,13 +6,8 @@ Robust data sourcing strategy for D&D 5e data.
 
 import os
 import sys
-import shutil
-import subprocess
 import logging
-from pathlib import Path
-from urllib.request import urlretrieve
-import zipfile
-import tempfile
+
 
 # Add current directory to Python path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project import create_app, db
 from project.models import Species, CharacterClass
 from json_data_loader import FiveEDataLoader
+from sqlalchemy.exc import SQLAlchemyError
+from data_source import DataSourceManager
 
 # Configure logging
 logging.basicConfig(
@@ -28,189 +25,101 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-class DataSourceManager:
-    """Manages the robust data sourcing strategy."""
-    
-    def __init__(self):
-        self.base_path = Path(__file__).parent
-        self.json_backups_path = self.base_path / "json_backups"
-        self.repo_path = self.base_path / "5e-database-repo"
-        self.source_url = "https://github.com/5e-bits/5e-database/archive/refs/heads/main.zip"
-        
-        # Required JSON files for database initialization
-        self.required_files = [
-            "5e-SRD-Races.json",
-            "5e-SRD-Classes.json",
-            "5e-SRD-Spells.json",
-            "5e-SRD-Equipment.json",
-            "5e-SRD-Monsters.json",
-            "5e-SRD-Skills.json",
-            "5e-SRD-Backgrounds.json",
-            "5e-SRD-Features.json",
-            "5e-SRD-Proficiencies.json",
-            "5e-SRD-Languages.json"
-        ]
-    
-    def check_json_backups(self):
-        """Check if all required JSON files exist in json_backups."""
-        if not self.json_backups_path.exists():
-            logger.info("json_backups directory doesn't exist")
-            return False
-        
-        missing_files = []
-        for filename in self.required_files:
-            file_path = self.json_backups_path / filename
-            if not file_path.exists():
-                missing_files.append(filename)
-        
-        if missing_files:
-            logger.info(f"Missing {len(missing_files)} files in json_backups: {missing_files[:3]}...")
-            return False
-        
-        logger.info("✅ All required JSON files found in json_backups")
-        return True
-    
-    def check_repo_data(self):
-        """Check if 5e-database-repo exists and has required files."""
-        if not self.repo_path.exists():
-            logger.info("5e-database-repo directory doesn't exist")
-            return False
-        
-        # Files are in src/2014/ directory in the new structure
-        src_path = self.repo_path / "src" / "2014"
-        if not src_path.exists():
-            logger.info("5e-database-repo/src/2014 directory doesn't exist")
-            return False
-        
-        missing_files = []
-        for filename in self.required_files:
-            file_path = src_path / filename
-            if not file_path.exists():
-                missing_files.append(filename)
-        
-        if missing_files:
-            logger.info(f"Missing {len(missing_files)} files in repo/src/2014: {missing_files[:3]}...")
-            return False
-        
-        logger.info("✅ All required JSON files found in 5e-database-repo/src/2014")
-        return True
-    
-    def copy_from_repo(self):
-        """Copy files from 5e-database-repo to json_backups and cleanup repo."""
-        logger.info("📂 Copying files from 5e-database-repo to json_backups...")
-        
-        # Create json_backups directory if it doesn't exist
-        self.json_backups_path.mkdir(exist_ok=True)
-        
-        # Files are in src/2014/ directory in the new structure
-        src_path = self.repo_path / "src" / "2014"
-        copied_count = 0
-        
-        for filename in self.required_files:
-            src_file = src_path / filename
-            dest_file = self.json_backups_path / filename
-            
-            if src_file.exists():
-                shutil.copy2(src_file, dest_file)
-                copied_count += 1
-                logger.debug(f"Copied {filename}")
-            else:
-                logger.warning(f"Source file not found: {filename}")
-        
-        logger.info(f"✅ Copied {copied_count}/{len(self.required_files)} files")
-        
-        # Cleanup repo directory
-        logger.info("🧹 Cleaning up 5e-database-repo directory...")
-        shutil.rmtree(self.repo_path)
-        logger.info("✅ Repository cleanup completed")
-        
-        return copied_count == len(self.required_files)
-    
-    def download_source_data(self):
-        """Download fresh data from GitHub and extract required files."""
-        logger.info("🌐 Downloading fresh data from 5e-bits/5e-database...")
-        
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_path = Path(temp_dir)
-            zip_file = temp_path / "5e-database.zip"
-            
-            try:
-                # Download the repository
-                logger.info(f"Downloading from {self.source_url}...")
-                urlretrieve(self.source_url, zip_file)
-                logger.info("✅ Download completed")
-                
-                # Extract the zip file
-                logger.info("📦 Extracting archive...")
-                with zipfile.ZipFile(zip_file, 'r') as zip_ref:
-                    zip_ref.extractall(temp_path)
-                
-                # Find the extracted directory (it should be 5e-database-main)
-                extracted_dirs = [d for d in temp_path.iterdir() if d.is_dir()]
-                if not extracted_dirs:
-                    raise Exception("No directories found in extracted archive")
-                
-                extracted_path = extracted_dirs[0]
-                # Files are in src/2014/ directory in the new structure
-                src_path = extracted_path / "src" / "2014"
-                
-                if not src_path.exists():
-                    raise Exception("src/2014 directory not found in extracted archive")
-                
-                # Create json_backups directory
-                self.json_backups_path.mkdir(exist_ok=True)
-                
-                # Copy required files
-                copied_count = 0
-                for filename in self.required_files:
-                    src_file = src_path / filename
-                    dest_file = self.json_backups_path / filename
-                    
-                    if src_file.exists():
-                        shutil.copy2(src_file, dest_file)
-                        copied_count += 1
-                        logger.debug(f"Copied {filename}")
-                    else:
-                        logger.warning(f"File not found in download: {filename}")
-                
-                logger.info(f"✅ Successfully copied {copied_count}/{len(self.required_files)} files")
-                return copied_count == len(self.required_files)
-                
-            except Exception as e:
-                logger.error(f"❌ Download failed: {e}")
-                return False
-    
-    def ensure_data_available(self):
-        """Execute complete data sourcing strategy with cascading fallbacks."""
-        logger.info("🔍 Executing data sourcing strategy...")
-        
-        # Primary: Check json_backups folder
-        if self.check_json_backups():
-            logger.info("📁 Using existing json_backups data")
-            return True
-        
-        # Secondary: Check repo folder, copy to json_backups, delete repo
-        logger.info("📦 Checking for existing 5e-database-repo...")
-        if self.check_repo_data():
-            if self.copy_from_repo():
-                logger.info("📁 Successfully prepared data from existing repo")
-                return True
-            else:
-                logger.warning("⚠️  Copy from repo failed, continuing to download...")
-        
-        # Tertiary: Download fresh from GitHub
-        logger.info("🌐 No local data found, downloading fresh data...")
-        if self.download_source_data():
-            logger.info("🎉 Successfully downloaded and prepared fresh data")
-            return True
-        
-        # All strategies failed
-        logger.error("❌ All data sourcing strategies failed!")
-        logger.error("💡 Manual steps:")
-        logger.error("   1. Check internet connection")
-        logger.error("   2. Manually download: https://github.com/5e-bits/5e-database")
-        logger.error("   3. Extract and copy src/*.json files to json_backups/")
-        return False
+# Maps class name -> (primary ability, spellcasting ability).
+# Replaces the long if/elif chain in populate_classes.
+CLASS_ABILITIES = {
+    "wizard": ("Intelligence", "Intelligence"),
+    "warlock": ("Intelligence", "Intelligence"),
+    "sorcerer": ("Charisma", "Charisma"),
+    "bard": ("Charisma", "Charisma"),
+    "cleric": ("Wisdom", "Wisdom"),
+    "druid": ("Wisdom", "Wisdom"),
+    "ranger": ("Wisdom", "Wisdom"),
+    "rogue": ("Dexterity", None),
+    "monk": ("Dexterity", "Wisdom"),
+    "barbarian": ("Strength", None),
+    "fighter": ("Strength", None),
+    "paladin": ("Strength", None),
+}
+DEFAULT_ABILITIES = ("Strength", None)
+
+
+def _names(info, key):
+    """Return the 'name' of every entry in info[key] (or [] if missing)."""
+    return [item.get("name", "") for item in info.get(key, [])]
+
+
+def _parse_ability_bonuses(info):
+    """Turn the ability_bonuses list into {'str': 2, 'cha': 1}."""
+    result = {}
+    for bonus in info.get("ability_bonuses", []):
+        name = bonus.get("ability_score", {}).get("index", "")
+        value = bonus.get("bonus", 0)
+        if name and value:
+            result[name] = value
+    return result
+
+
+def _parse_skill_choices(class_info):
+    """Return (list of skill names, how many the class may pick)."""
+    skills, choose = [], 2
+    for choice in class_info.get("proficiency_choices", []):
+        if choice.get("type") != "proficiencies":
+            continue
+        choose = choice.get("choose", 2)
+        for option in choice.get("from", {}).get("options", []):
+            name = option.get("item", {}).get("name", "")
+            if "Skill:" in name:
+                skills.append(name.replace("Skill: ", ""))
+    return skills, choose
+
+
+def _parse_class_proficiencies(class_info):
+    """Split class proficiencies into (armor list, weapon list)."""
+    armor, weapons = [], []
+    for prof in class_info.get("proficiencies", []):
+        name = prof.get("name", "")
+        if "Armor" in name:
+            armor.append(name)
+        elif "Weapon" in name or "weapons" in name.lower():
+            weapons.append(name)
+    return armor, weapons
+
+
+def build_species(info):
+    """Create a Species object from one JSON record."""
+    return Species(
+        name=info.get("name", ""),
+        ability_score_increases=_parse_ability_bonuses(info),
+        traits=_names(info, "traits"),
+        languages=_names(info, "languages"),
+        proficiencies=_names(info, "starting_proficiencies"),
+        speed=info.get("speed", 30),
+        size=info.get("size", "Medium"),
+        source="5e-SRD",
+        description=info.get("age", "") + " " + info.get("alignment", ""),
+    )
+
+
+def build_class(info):
+    """Create a CharacterClass object from one JSON record."""
+    skills, skill_choices = _parse_skill_choices(info)
+    armor, weapons = _parse_class_proficiencies(info)
+    primary, spellcasting = CLASS_ABILITIES.get(
+        info.get("name", "").lower(), DEFAULT_ABILITIES
+    )
+    return CharacterClass(
+        name=info.get("name", ""),
+        hit_die=info.get("hit_die", 8),
+        primary_ability=primary,
+        saving_throw_proficiencies=_names(info, "saving_throws"),
+        skill_proficiencies=skills,
+        armor_proficiencies=armor,
+        weapon_proficiencies=weapons,
+        skill_choices=skill_choices,
+        spellcasting_ability=spellcasting,
+        source="5e-SRD",
+    )
 
 class DatabaseInitializer:
     """Handles database initialization with user prompts and data population."""
@@ -241,238 +150,113 @@ class DatabaseInitializer:
         logger.info("✅ Database tables created successfully")
     
     def populate_species(self):
-        """Load species data with terminology mapping."""
+        """Load species data from the JSON files."""
         logger.info("🧬 Loading species data...")
-        
-        species_data = self.data_loader.get_species()
-        if not species_data:
-            logger.error("❌ No species data available")
-            return False
-        
-        loaded_count = 0
-        for species_info in species_data:
-            try:
-                # Parse ability score increases
-                ability_increases = {}
-                for bonus in species_info.get('ability_bonuses', []):
-                    ability_name = bonus.get('ability_score', {}).get('index', '')
-                    bonus_value = bonus.get('bonus', 0)
-                    if ability_name and bonus_value:
-                        ability_increases[ability_name] = bonus_value
-                
-                # Parse traits from various sources
-                traits = []
-                if 'traits' in species_info:
-                    traits.extend([trait.get('name', '') for trait in species_info['traits']])
-                
-                # Parse languages
-                languages = []
-                if 'languages' in species_info:
-                    languages.extend([lang.get('name', '') for lang in species_info['languages']])
-                
-                # Parse proficiencies
-                proficiencies = []
-                if 'starting_proficiencies' in species_info:
-                    proficiencies.extend([prof.get('name', '') for prof in species_info['starting_proficiencies']])
-                
-                # Create Species instance
-                species = Species(
-                    name=species_info.get('name', ''),
-                    ability_score_increases=ability_increases,
-                    traits=traits,
-                    languages=languages,
-                    proficiencies=proficiencies,
-                    speed=species_info.get('speed', 30),
-                    size=species_info.get('size', 'Medium'),
-                    source='5e-SRD',
-                    description=species_info.get('age', '') + ' ' + species_info.get('alignment', '')
-                )
-                
-                db.session.add(species)
-                loaded_count += 1
-                logger.debug(f"Loaded species: {species.name}")
-                
-            except Exception as e:
-                logger.warning(f"Failed to load species {species_info.get('name', 'unknown')}: {e}")
-        
-        try:
-            db.session.commit()
-            logger.info(f"✅ Successfully loaded {loaded_count} species")
-            return True
-        except Exception as e:
-            db.session.rollback()
-            logger.error(f"❌ Failed to commit species data: {e}")
-            return False
-    
+        return self._populate(
+            "species", self.data_loader.get_species(), build_species
+        )
+
     def populate_classes(self):
-        """Load character class data."""
+        """Load character class data from the JSON files."""
         logger.info("⚔️  Loading character class data...")
-        
-        class_data = self.data_loader.get_classes()
-        if not class_data:
-            logger.error("❌ No character class data available")
+        return self._populate(
+            "character classes", self.data_loader.get_classes(), build_class
+        )
+
+    def _populate(self, label, records, build):
+        """Shared loop: build one DB object per JSON record, then commit."""
+        if not records:
+            logger.error("❌ No %s data available", label)
             return False
-        
-        loaded_count = 0
-        for class_info in class_data:
+
+        loaded = 0
+        for record in records:
             try:
-                # Parse saving throws
-                saving_throws = []
-                if 'saving_throws' in class_info:
-                    saving_throws = [save.get('name', '') for save in class_info['saving_throws']]
-                
-                # Parse skill proficiencies from proficiency_choices
-                available_skills = []
-                skill_choices = 2  # default
-                
-                if 'proficiency_choices' in class_info:
-                    for choice in class_info['proficiency_choices']:
-                        if choice.get('type') == 'proficiencies':
-                            skill_choices = choice.get('choose', 2)
-                            options = choice.get('from', {}).get('options', [])
-                            for option in options:
-                                item = option.get('item', {})
-                                skill_name = item.get('name', '')
-                                if 'Skill:' in skill_name:
-                                    available_skills.append(skill_name.replace('Skill: ', ''))
-                
-                # Parse proficiencies
-                armor_profs = []
-                weapon_profs = []
-                
-                if 'proficiencies' in class_info:
-                    for prof in class_info['proficiencies']:
-                        prof_name = prof.get('name', '')
-                        if 'Armor' in prof_name:
-                            armor_profs.append(prof_name)
-                        elif 'Weapon' in prof_name or 'weapons' in prof_name.lower():
-                            weapon_profs.append(prof_name)
-                
-                # Determine primary ability and spellcasting
-                primary_ability = "Strength"  # default
-                spellcasting_ability = None
-                
-                # Basic mapping based on class name
-                class_name = class_info.get('name', '').lower()
-                if class_name in ['wizard', 'warlock']:
-                    primary_ability = "Intelligence"
-                    spellcasting_ability = "Intelligence"
-                elif class_name in ['sorcerer', 'bard']:
-                    primary_ability = "Charisma"
-                    spellcasting_ability = "Charisma"
-                elif class_name in ['cleric', 'druid', 'ranger']:
-                    primary_ability = "Wisdom"
-                    spellcasting_ability = "Wisdom"
-                elif class_name in ['rogue', 'ranger']:
-                    primary_ability = "Dexterity"
-                elif class_name in ['barbarian', 'fighter', 'paladin']:
-                    primary_ability = "Strength"
-                elif class_name in ['monk']:
-                    primary_ability = "Dexterity"
-                    spellcasting_ability = "Wisdom"
-                
-                # Create CharacterClass instance
-                char_class = CharacterClass(
-                    name=class_info.get('name', ''),
-                    hit_die=class_info.get('hit_die', 8),
-                    primary_ability=primary_ability,
-                    saving_throw_proficiencies=saving_throws,
-                    skill_proficiencies=available_skills,
-                    armor_proficiencies=armor_profs,
-                    weapon_proficiencies=weapon_profs,
-                    skill_choices=skill_choices,
-                    spellcasting_ability=spellcasting_ability,
-                    source='5e-SRD'
+                db.session.add(build(record))
+                loaded += 1
+            except (KeyError, TypeError, AttributeError, ValueError) as exc:
+                logger.warning(
+                    "Failed to load %s %s: %s",
+                    label, record.get("name", "unknown"), exc,
                 )
-                
-                db.session.add(char_class)
-                loaded_count += 1
-                logger.debug(f"Loaded class: {char_class.name}")
-                
-            except Exception as e:
-                logger.warning(f"Failed to load class {class_info.get('name', 'unknown')}: {e}")
-        
+        return self._commit(label, loaded)
+
+    def _commit(self, label, loaded):
+        """Commit the session and log the result."""
         try:
             db.session.commit()
-            logger.info(f"✅ Successfully loaded {loaded_count} character classes")
-            return True
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            logger.error("❌ Failed to commit %s data: %s", label, exc)
+            return False
+        logger.info("✅ Successfully loaded %d %s", loaded, label)
+        return True
+
+    def _confirm_rebuild(self):
+        """Ask whether to wipe and reload existing data."""
+        answer = input("\n⚠️  Database already contains data. Rebuild? [y/N]: ")
+        return answer.lower().strip() in ("y", "yes")
+
+    def _clear_existing_data(self):
+        """Delete species and classes. Returns False if the delete fails."""
+        logger.info("🧹 Clearing existing database data...")
+        try:
+            CharacterClass.query.delete()
+            Species.query.delete()
+            db.session.commit()
         except Exception as e:
             db.session.rollback()
-            logger.error(f"❌ Failed to commit class data: {e}")
+            logger.error(f"❌ Failed to clear existing data: {e}")
             return False
-    
+        logger.info("✅ Existing data cleared")
+        return True
+
     def initialize_database(self, force_rebuild=False):
         """Complete database initialization process."""
         logger.info("🎲 Starting database initialization...")
-        
-        # Create tables
         self.create_tables()
-        
-        # Check for existing data
-        if not force_rebuild and self.check_database_exists():
-            response = input("\n⚠️  Database already contains data. Rebuild? [y/N]: ").lower().strip()
-            if response not in ['y', 'yes']:
+
+        if self.check_database_exists():
+            if not force_rebuild and not self._confirm_rebuild():
                 logger.info("⏭️  Skipping database population (existing data preserved)")
                 return True
-        
-        # Clear existing data if rebuilding
-        if self.check_database_exists():
-            logger.info("🧹 Clearing existing database data...")
-            try:
-                # Clear in order of dependencies
-                CharacterClass.query.delete()
-                Species.query.delete()
-                db.session.commit()
-                logger.info("✅ Existing data cleared")
-            except Exception as e:
-                db.session.rollback()
-                logger.error(f"❌ Failed to clear existing data: {e}")
+            if not self._clear_existing_data():
                 return False
-        
-        # Populate database
-        success = True
-        
-        if not self.populate_species():
-            success = False
-        
-        if not self.populate_classes():
-            success = False
-        
+
+        success = all([self.populate_species(), self.populate_classes()])
         if success:
             logger.info("🎉 Database initialization completed successfully!")
         else:
             logger.error("❌ Database initialization completed with errors")
-        
         return success
+
+def _log_final_counts():
+    species_count = Species.query.count()
+    class_count = CharacterClass.query.count()
+    logger.info(f"📊 Final counts: {species_count} species, {class_count} classes")
 
 def main():
     """Main initialization function with robust data sourcing."""
     logger.info("🎲 D&D 5e Database Initialization")
     logger.info("=" * 50)
-    
+
     # Step 1: Ensure data is available
     data_manager = DataSourceManager()
     if not data_manager.ensure_data_available():
         logger.error("💥 Cannot proceed without data files")
         sys.exit(1)
-    
+
     # Step 2: Initialize Flask app context
     app = create_app()
-    
+
     with app.app_context():
         # Step 3: Initialize database
         db_initializer = DatabaseInitializer()
-        
-        # Check command line arguments for force rebuild
-        force_rebuild = '--force' in sys.argv or '-f' in sys.argv
-        
+        force_rebuild = "--force" in sys.argv or "-f" in sys.argv
+
         if db_initializer.initialize_database(force_rebuild=force_rebuild):
             logger.info("🎉 Initialization completed successfully!")
-            
-            # Show summary
-            species_count = Species.query.count()
-            class_count = CharacterClass.query.count()
-            logger.info(f"📊 Final counts: {species_count} species, {class_count} classes")
+            _log_final_counts()
         else:
             logger.error("💥 Initialization failed!")
             sys.exit(1)

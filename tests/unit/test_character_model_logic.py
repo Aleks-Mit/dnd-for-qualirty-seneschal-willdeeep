@@ -5,10 +5,13 @@ from project.models import (
     Character,
     CharacterClass,
     CharacterItem,
+    Feature,
     Item,
     Language,
+    Post,
     Proficiency,
     Species,
+    Spell,
     SpellSlot,
     SubSpecies,
 )
@@ -132,13 +135,10 @@ class TestEffectiveAbilityScores:
         character.subspecies = make_subspecies(additional_ability_increases=None)
         assert character.effective_ability_scores["dex"] == 10
 
-    def test_species_with_none_increases_currently_raises(self):
-        # Documents current behaviour (ND1 suggestion 6.2.5). Flip this test
-        # if you decide to add a None-check.
+    def test_species_with_none_increases_is_skipped(self):
         character = make_character()
         character.species = make_species(ability_score_increases=None)
-        with pytest.raises(AttributeError):
-            character.effective_ability_scores
+        assert character.effective_ability_scores["dex"] == 10
 
 
 # -------------------------------------------------------------- proficiencies

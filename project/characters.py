@@ -24,131 +24,115 @@ def index():
     characters = Character.query.filter_by(user_id=current_user.id).all()
     return render_template("characters/index.html", characters=characters)
 
+def _parse_int(form, key, default):
+    """Parse an integer form field with a fallback default."""
+    raw_value = form.get(key)
+    if raw_value is None or raw_value == "":
+        return default
+    return int(raw_value)
+
+def _extract_character_fields(form):
+    """Extract character scalar, stat, and backstory fields from form data."""
+    max_hp = _parse_int(form, "max_hp", 1)
+    motivations = form.getlist("motivation")
+
+    return {
+        "name": form.get("name"),
+        "player_name": form.get("player_name"),
+        "race": form.get("race"),
+        "character_class": form.get("character_class"),
+        "level": _parse_int(form, "level", 1),
+        "background": form.get("background"),
+        "strength": _parse_int(form, "strength", 10),
+        "dexterity": _parse_int(form, "dexterity", 10),
+        "constitution": _parse_int(form, "constitution", 10),
+        "intelligence": _parse_int(form, "intelligence", 10),
+        "wisdom": _parse_int(form, "wisdom", 10),
+        "charisma": _parse_int(form, "charisma", 10),
+        "max_hp": max_hp,
+        "current_hp": _parse_int(form, "current_hp", max_hp),
+        "armor_class": _parse_int(form, "armor_class", 10),
+        "initiative": _parse_int(form, "initiative", 0),
+        "speed": _parse_int(form, "speed", 30),
+        "gold_pieces": _parse_int(form, "gold_pieces", 0),
+        "personality_traits": form.get("personality_traits"),
+        "ideals": form.get("ideals"),
+        "bonds": form.get("bonds"),
+        "flaws": form.get("flaws"),
+        "why_adventuring": form.get("why_adventuring"),
+        "motivation": ",".join(motivations) if motivations else "",
+        "origin": form.get("origin"),
+        "class_origin": form.get("class_origin"),
+        "attachments": form.get("attachments"),
+        "secret": form.get("secret"),
+        "attitude_origin": form.get("attitude_origin"),
+    }
+
+def _apply_character_fields(character, fields):
+    """Assign extracted field values onto a Character instance."""
+    for attr, value in fields.items():
+        setattr(character, attr, value)
+
+def _sync_related_items(target_list, form, field_name, model_cls, clear_first=False):
+    """Sync a character many-to-many relationship from form IDs."""
+    if clear_first:
+        target_list.clear()
+
+    for item_id in form.getlist(field_name):
+        record = model_cls.query.get(int(item_id))
+        if record:
+            target_list.append(record)
+
+def _commit_character_changes(character, success_msg, error_msg, add_new=False):
+    """Persist character changes with rollback on SQLAlchemyError."""
+    try:
+        if add_new:
+            db.session.add(character)
+        db.session.commit()
+        flash(success_msg, "success")
+        return True
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash(error_msg, "error")
+        return False
 
 @bp.route("/create", methods=["GET", "POST"])
 @login_required
 def create():
     """Create a new character."""
     if request.method == "POST":
-        # Get form data
-        name = request.form.get("name")
-        player_name = request.form.get("player_name")
-        race = request.form.get("race")
-        character_class = request.form.get("character_class")
-        level = int(request.form.get("level", 1))
-        background = request.form.get("background")
+        fields = _extract_character_fields(request.form)
 
-        # Ability scores
-        strength = int(request.form.get("strength", 10))
-        dexterity = int(request.form.get("dexterity", 10))
-        constitution = int(request.form.get("constitution", 10))
-        intelligence = int(request.form.get("intelligence", 10))
-        wisdom = int(request.form.get("wisdom", 10))
-        charisma = int(request.form.get("charisma", 10))
-
-        # Combat stats
-        max_hp = int(request.form.get("max_hp", 1))
-        current_hp = int(request.form.get("current_hp", max_hp))
-        armor_class = int(request.form.get("armor_class", 10))
-        initiative = int(request.form.get("initiative", 0))
-        speed = int(request.form.get("speed", 30))
-        gold_pieces = int(request.form.get("gold_pieces", 0))
-
-        # Character details
-        personality_traits = request.form.get("personality_traits")
-        ideals = request.form.get("ideals")
-        bonds = request.form.get("bonds")
-        flaws = request.form.get("flaws")
-
-        # Extended backstory fields
-        why_adventuring = request.form.get("why_adventuring")
-        motivation_list = request.form.getlist("motivation")  # Get list from checkboxes
-        # Convert to comma-separated string
-        motivation = ",".join(motivation_list) if motivation_list else ""
-        origin = request.form.get("origin")
-        class_origin = request.form.get("class_origin")
-        attachments = request.form.get("attachments")
-        secret = request.form.get("secret")
-        attitude_origin = request.form.get("attitude_origin")
-
-        # Validation
-        if not all([name, race, character_class]):
+        if not all([fields["name"], fields["race"], fields["character_class"]]):
             flash("Name, race, and class are required.", "error")
             return render_template("characters/create.html")
 
-        # Create character
-        character = Character(
-            name=name,
-            player_name=player_name,
-            race=race,
-            character_class=character_class,
-            level=level,
-            background=background,
-            strength=strength,
-            dexterity=dexterity,
-            constitution=constitution,
-            intelligence=intelligence,
-            wisdom=wisdom,
-            charisma=charisma,
-            max_hp=max_hp,
-            current_hp=current_hp,
-            armor_class=armor_class,
-            initiative=initiative,
-            speed=speed,
-            gold_pieces=gold_pieces,
-            personality_traits=personality_traits,
-            ideals=ideals,
-            bonds=bonds,
-            flaws=flaws,
-            why_adventuring=why_adventuring,
-            motivation=motivation,
-            origin=origin,
-            class_origin=class_origin,
-            attachments=attachments,
-            secret=secret,
-            attitude_origin=attitude_origin,
-            user_id=current_user.id,
-        )
+        character = Character(user_id=current_user.id, **fields)
 
-        # Handle proficiencies
-        proficiency_ids = request.form.getlist("proficiencies")
-        for prof_id in proficiency_ids:
-            proficiency = Proficiency.query.get(int(prof_id))
-            if proficiency:
-                character.proficiencies.append(proficiency)
+        relations = [
+            ("proficiencies", Proficiency),
+            ("languages", Language),
+            ("features", Feature),
+            ("spells", Spell),
+        ]
+        for field_name, model_cls in relations:
+            _sync_related_items(
+                getattr(character, field_name),
+                request.form,
+                field_name,
+                model_cls,
+            )
 
-        # Handle languages
-        language_ids = request.form.getlist("languages")
-        for lang_id in language_ids:
-            language = Language.query.get(int(lang_id))
-            if language:
-                character.languages.append(language)
-
-        # Handle features
-        feature_ids = request.form.getlist("features")
-        for feat_id in feature_ids:
-            feature = Feature.query.get(int(feat_id))
-            if feature:
-                character.features.append(feature)
-
-        # Handle spells
-        spell_ids = request.form.getlist("spells")
-        for spell_id in spell_ids:
-            spell = Spell.query.get(int(spell_id))
-            if spell:
-                character.spells.append(spell)
-
-        try:
-            db.session.add(character)
-            db.session.commit()
-            flash(f"Character {name} created successfully!", "success")
+        if _commit_character_changes(
+            character,
+            f"Character {fields['name']} created successfully!",
+            "An error occurred while creating the character.",
+            add_new=True,
+        ):
             return redirect(url_for("characters.view", character_id=character.id))
-        except SQLAlchemyError:
-            db.session.rollback()
-            flash("An error occurred while creating the character.", "error")
-            return render_template("characters/create.html")
 
-    # GET request - show form with dynamic loading enabled
+        return render_template("characters/create.html")
+
     return render_template("characters/create.html")
 
 
@@ -171,87 +155,35 @@ def edit(character_id):
     ).first_or_404()
 
     if request.method == "POST":
-        # Update character with form data
-        character.name = request.form.get("name")
-        character.player_name = request.form.get("player_name")
-        character.race = request.form.get("race")
-        character.character_class = request.form.get("character_class")
-        character.level = int(request.form.get("level", 1))
-        character.background = request.form.get("background")
+        fields = _extract_character_fields(request.form)
+        _apply_character_fields(character, fields)
 
-        # Ability scores
-        character.strength = int(request.form.get("strength", 10))
-        character.dexterity = int(request.form.get("dexterity", 10))
-        character.constitution = int(request.form.get("constitution", 10))
-        character.intelligence = int(request.form.get("intelligence", 10))
-        character.wisdom = int(request.form.get("wisdom", 10))
-        character.charisma = int(request.form.get("charisma", 10))
+        for field_name, model_cls in [
+            ("proficiencies", Proficiency),
+            ("languages", Language),
+            ("features", Feature),
+        ]:
+            _sync_related_items(
+                getattr(character, field_name),
+                request.form,
+                field_name,
+                model_cls,
+                clear_first=True,
+            )
 
-        # Combat stats
-        character.max_hp = int(request.form.get("max_hp", 1))
-        character.current_hp = int(request.form.get("current_hp", character.max_hp))
-        character.armor_class = int(request.form.get("armor_class", 10))
-        character.initiative = int(request.form.get("initiative", 0))
-        character.speed = int(request.form.get("speed", 30))
-        character.gold_pieces = int(request.form.get("gold_pieces", 0))
-
-        # Character details
-        character.personality_traits = request.form.get("personality_traits")
-        character.ideals = request.form.get("ideals")
-        character.bonds = request.form.get("bonds")
-        character.flaws = request.form.get("flaws")
-
-        # Backstory fields
-        character.why_adventuring = request.form.get("why_adventuring")
-        motivation_list = request.form.getlist("motivation")
-        character.motivation = ",".join(motivation_list) if motivation_list else ""
-        character.origin = request.form.get("origin")
-        character.class_origin = request.form.get("class_origin")
-        character.attachments = request.form.get("attachments")
-        character.secret = request.form.get("secret")
-        character.attitude_origin = request.form.get("attitude_origin")
-
-        # Update relationships
-        character.proficiencies = []
-        proficiency_ids = request.form.getlist("proficiencies")
-        for prof_id in proficiency_ids:
-            proficiency = Proficiency.query.get(int(prof_id))
-            if proficiency:
-                character.proficiencies.append(proficiency)
-
-        character.languages = []
-        language_ids = request.form.getlist("languages")
-        for lang_id in language_ids:
-            language = Language.query.get(int(lang_id))
-            if language:
-                character.languages.append(language)
-
-        character.features = []
-        feature_ids = request.form.getlist("features")
-        for feat_id in feature_ids:
-            feature = Feature.query.get(int(feat_id))
-            if feature:
-                character.features.append(feature)
-
-        try:
-            db.session.commit()
-            flash(f"Character {character.name} updated successfully!", "success")
+        if _commit_character_changes(
+            character,
+            f"Character {character.name} updated successfully!",
+            "An error occurred while updating the character.",
+        ):
             return redirect(url_for("characters.view", character_id=character.id))
-        except SQLAlchemyError:
-            db.session.rollback()
-            flash("An error occurred while updating the character.", "error")
-
-    # GET request or error - show form
-    proficiencies = Proficiency.query.all()
-    languages = Language.query.all()
-    features = Feature.query.all()
 
     return render_template(
         "characters/edit.html",
         character=character,
-        proficiencies=proficiencies,
-        languages=languages,
-        features=features,
+        proficiencies=Proficiency.query.all(),
+        languages=Language.query.all(),
+        features=Feature.query.all(),
     )
 
 
