@@ -1,3 +1,4 @@
+"""Flask application factory and extension setup."""
 import os
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy

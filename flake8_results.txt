@@ -1,0 +1,3 @@
+[1mproject/characters.py[m[36m:[m30[36m:[m1[36m:[m [1m[31mCCR001[m Cognitive complexity is too high (27 > 7)
+[1mproject/characters.py[m[36m:[m167[36m:[m1[36m:[m [1m[31mCCR001[m Cognitive complexity is too high (20 > 7)
+[1mproject/models.py[m[36m:[m243[36m:[m5[36m:[m [1m[31mCCR001[m Cognitive complexity is too high (13 > 7)

@@ -1,4 +1,5 @@
 # pylint: disable=too-few-public-methods
+"""Character, inventory and spell slot models, plus association tables."""
 from project import db
 
 

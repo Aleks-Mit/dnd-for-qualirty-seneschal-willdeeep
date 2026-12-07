@@ -1,4 +1,5 @@
 # pylint: disable=too-few-public-methods
+"""Reference data models: proficiencies, languages, items, features, spells."""
 from project import db
 
 

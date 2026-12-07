@@ -1,4 +1,5 @@
 # pylint: disable=too-few-public-methods
+"""Species, subspecies and character class models."""
 from project import db
 
 
