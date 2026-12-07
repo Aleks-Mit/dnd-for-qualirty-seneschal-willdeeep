@@ -1,3 +1,4 @@
+"""Flask application factory and extension setup."""
 import os
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
@@ -30,10 +31,7 @@ def create_app(test_config=None):
         app.config.from_mapping(test_config)
 
     # Ensure the instance folder exists
-    try:
-        os.makedirs(app.instance_path)
-    except OSError:
-        pass
+    os.makedirs(app.instance_path, exist_ok=True)
 
     # Initialize extensions with app
     db.init_app(app)

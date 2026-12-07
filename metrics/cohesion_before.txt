@@ -1,0 +1,60 @@
+﻿File: project\auth.py
+File: project\characters.py
+File: project\db.py
+File: project\main.py
+File: project\models.py
+  Class: User (44:0)
+    Function: set_password 1/6 16.67%
+    Function: check_password 1/6 16.67%
+    Function: __repr__ 1/6 16.67%
+    Total: 16.67%
+  Class: Character (67:0)
+    Function: get_ability_modifier 0/70 0.00%
+    Function: get_saving_throw_bonus 7/70 10.00%
+    Function: update_proficiency_bonus 2/70 2.86%
+    Function: effective_ability_scores 8/70 11.43%
+    Function: all_proficiencies 4/70 5.71%
+    Function: all_languages 3/70 4.29%
+    Function: all_traits 2/70 2.86%
+    Function: effective_speed 2/70 2.86%
+    Function: effective_size 2/70 2.86%
+    Function: __repr__ 1/70 1.43%
+    Total: 4.43%
+  Class: Proficiency (350:0)
+    Function: __repr__ 1/5 20.00%
+    Total: 20.0%
+  Class: Language (365:0)
+    Function: __repr__ 1/4 25.00%
+    Total: 25.0%
+  Class: Item (378:0)
+    Function: __repr__ 1/21 4.76%
+    Total: 4.76%
+  Class: CharacterItem (427:0)
+    Function: __repr__ 2/11 18.18%
+    Total: 18.18%
+  Class: Feature (459:0)
+    Function: __repr__ 1/10 10.00%
+    Total: 10.0%
+  Class: SpellSlot (490:0)
+    Function: remaining_slots 2/6 33.33%
+    Function: use_slot 2/6 33.33%
+    Function: restore_slot 1/6 16.67%
+    Function: long_rest 1/6 16.67%
+    Function: __repr__ 3/6 50.00%
+    Total: 30.0%
+  Class: Spell (531:0)
+    Function: __repr__ 2/14 14.29%
+    Total: 14.29%
+  Class: Post (570:0)
+    Function: __repr__ 1/6 16.67%
+    Total: 16.67%
+  Class: Species (589:0)
+    Function: __repr__ 1/14 7.14%
+    Total: 7.14%
+  Class: CharacterClass (637:0)
+    Function: __repr__ 1/16 6.25%
+    Total: 6.25%
+  Class: SubSpecies (691:0)
+    Function: __repr__ 1/14 7.14%
+    Total: 7.14%
+File: project\__init__.py
